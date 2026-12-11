@@ -1,13 +1,16 @@
 from collections.abc import Iterable
 from datetime import datetime
+from types import GenericAlias
+from typing import Any, cast
 
 import dateutil.parser
 from adaptix import Retort, loader, name_mapping
 from dataclass_rest import delete, get, post
 from dataclass_rest.client_protocol import FactoryProtocol
+from dataclass_rest.exceptions import MalformedResponse
 
 from annetbox.base.client_async import BaseNetboxClient, collect
-from annetbox.base.models import PagingResponse
+from annetbox.base.models import Model, PagingResponse
 from .models import (
     Cable,
     Circuit,
@@ -136,6 +139,36 @@ class NetboxV42(BaseNetboxClient):
         pass
 
     @get("dcim/devices/")
+    async def _dcim_devices_json(
+        self,
+        name: list[str] | None = None,
+        name__empty: bool | None = None,
+        name__ic: list[str] | None = None,
+        name__ie: list[str] | None = None,
+        name__iew: list[str] | None = None,
+        name__isw: list[str] | None = None,
+        name__n: list[str] | None = None,
+        name__nic: list[str] | None = None,
+        name__nie: list[str] | None = None,
+        name__niew: list[str] | None = None,
+        name__nisw: list[str] | None = None,
+        id: list[int] | None = None,
+        tag: list[str] | None = None,
+        site: list[str] | None = None,
+        role: list[str] | None = None,
+        device_type: list[str] | None = None,
+        tenant: list[str] | None = None,
+        status: list[str] | None = None,
+        asset_tag: list[str] | None = None,
+        platform: list[str] | None = None,
+        limit: int = 20,
+        offset: int = 0,
+        *,
+        fields: str | None = None,
+        exclude: str | None = None,
+    ) -> Any:
+        pass
+
     async def dcim_devices(
         self,
         name: list[str] | None = None,
@@ -160,8 +193,58 @@ class NetboxV42(BaseNetboxClient):
         platform: list[str] | None = None,
         limit: int = 20,
         offset: int = 0,
-    ) -> PagingResponse[Device]:
-        pass
+        *,
+        model: type[Model] | None = None,
+        fields: str | None = None,
+        exclude_config_context: bool = False,
+    ) -> PagingResponse[Device | Model]:
+        """List devices, optionally decoding into a caller-supplied model.
+
+        Pass comma-separated top-level names to fields. Supply a model that
+        can decode the returned fields when selecting fields or using
+        exclude_config_context.
+        """
+        if model is None and (fields is not None or exclude_config_context):
+            raise ValueError(
+                "A response model is required when selecting device fields "
+                "or excluding config context.",
+            )
+
+        body = await self._dcim_devices_json(
+            name=name,
+            name__empty=name__empty,
+            name__ic=name__ic,
+            name__ie=name__ie,
+            name__iew=name__iew,
+            name__isw=name__isw,
+            name__n=name__n,
+            name__nic=name__nic,
+            name__nie=name__nie,
+            name__niew=name__niew,
+            name__nisw=name__nisw,
+            id=id,
+            tag=tag,
+            site=site,
+            role=role,
+            device_type=device_type,
+            tenant=tenant,
+            status=status,
+            asset_tag=asset_tag,
+            platform=platform,
+            limit=limit,
+            offset=offset,
+            fields=fields,
+            exclude="config_context" if exclude_config_context else None,
+        )
+        response_model = Device if model is None else model
+        page_type = cast(
+            "type[PagingResponse[Device | Model]]",
+            GenericAlias(PagingResponse, response_model),
+        )
+        try:
+            return self.response_body_factory.load(body, page_type)
+        except (ValueError, TypeError, AttributeError) as error:
+            raise MalformedResponse from error
 
     dcim_all_devices = collect(dcim_devices)
     dcim_all_devices_by_id = collect(dcim_devices, field="id")
